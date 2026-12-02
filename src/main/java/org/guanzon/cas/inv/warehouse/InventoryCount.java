@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
@@ -24,6 +25,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javafx.application.Platform;
@@ -56,6 +60,7 @@ import org.guanzon.cas.client.services.ClientModels;
 import org.json.simple.JSONObject;
 import org.guanzon.cas.inv.warehouse.status.InventoryCountStatus;
 import org.guanzon.cas.inv.InventoryTransaction;
+import org.guanzon.cas.inv.utility.InventoryRecompute;
 import org.guanzon.cas.inv.warehouse.model.Model_Inventory_Adjustment;
 import org.guanzon.cas.inv.warehouse.model.Model_Inventory_Count_Detail;
 import org.guanzon.cas.inv.warehouse.model.Model_Inventory_Count_Master;
@@ -77,6 +82,7 @@ public class InventoryCount extends Transaction {
     private String psCategorCD = "";
     private String psApprovalUser = "";
     private List<Model> paMaster;
+    private boolean pbCorrectDrift = false;
     private List<TransactionAttachment> paAttachments;
 
     public void setIndustryID(String industryId) {
@@ -89,6 +95,14 @@ public class InventoryCount extends Transaction {
 
     public void setCategoryID(String categoryId) {
         psCategorCD = categoryId;
+    }
+
+    /**
+     * Set before generateDetail()/setInclusion(). true = fix drifted Inv_Master
+     * rows at entry (needs audit approval).
+     */
+    public void setCorrectDrift(boolean fbValue) {
+        pbCorrectDrift = fbValue;
     }
 
     public Model_Inventory_Count_Master getMaster() {
@@ -716,9 +730,10 @@ public class InventoryCount extends Transaction {
         loMaster.updateRecord();
         loMaster.setTransactionStatus(lsStatus);
 
-        if (!"success".equals((String) loMaster.saveRecord().get("result"))) {
+        JSONObject loSave = loMaster.saveRecord();
+        if (!"success".equals((String) loSave.get("result"))) {
             poGRider.rollbackTrans();
-            return poJSON;
+            return loSave;
         }
         if (getMaster().InventoryCountType().isAllowBalanceForward()) {
             //entry of adjustment
@@ -727,6 +742,7 @@ public class InventoryCount extends Transaction {
             if (lsAdjustmentTransactionNo == null || lsAdjustmentTransactionNo.isEmpty()) {
                 poJSON.put("result", "error");
                 poJSON.put("message", "Unable to get Adjustment Transaction No.");
+                poGRider.rollbackTrans();
                 return poJSON;
 
             }
@@ -1801,10 +1817,16 @@ public class InventoryCount extends Transaction {
         return lsEntry;
     }
 
-    public JSONObject generateDetail() throws SQLException, GuanzonException {
+    public JSONObject generateDetail() throws SQLException, GuanzonException, ExecutionException {
         if (getMaster().getBranchCode().isEmpty()) {
             poJSON.put("result", "error");
             poJSON.put("message", "No Branch found.");
+            return poJSON;
+        }
+
+        // ─── Make sure Inv_Master matches the ledger BEFORE quantity on hand is read ───
+        poJSON = recomputeInventory();
+        if ("error".equals((String) poJSON.get("result"))) {
             return poJSON;
         }
         String lsSQL;
@@ -1882,7 +1904,7 @@ public class InventoryCount extends Transaction {
                 lsSQL += " AND b.cClassify IS NOT NULL AND b.cClassify <> ''";
                 break;
         }
-
+        lsSQL += " AND a.cConditnx = '0'";
         System.out.println("Candidate query: " + lsSQL);
         ResultSet loRS = poGRider.executeQuery(lsSQL);
 
@@ -2782,6 +2804,118 @@ public class InventoryCount extends Transaction {
             return null;
         } catch (ParseException ex) {
             return null;
+        }
+    }
+
+    private InventoryRecompute newRecompute(Collection<String> fasStockIDs) {
+        InventoryRecompute loRecompute = new InventoryRecompute(poGRider, getMaster().getBranchCode());
+        loRecompute.setCondition("0");                       // counts are posted with condition "0"
+        if (!poGRider.getIndustry().isEmpty()) {
+            loRecompute.setIndustry(poGRider.getIndustry()); // same industry PostTransaction() uses
+        }
+        loRecompute.setStockIDs(fasStockIDs);
+        return loRecompute;
+    }
+
+    private String describeDrift(List<InventoryRecompute.Result> faDrift) {
+        StringBuilder loMsg = new StringBuilder();
+        for (int lnIdx = 0; lnIdx < Math.min(5, faDrift.size()); lnIdx++) {
+            InventoryRecompute.Result loRes = faDrift.get(lnIdx);
+            loMsg.append("\n").append(loRes.psStockIDx).append(": stored ").append(loRes.pnStoredQty)
+                    .append(", ledger ").append(loRes.pnCalcQty);
+        }
+        return loMsg.toString();
+    }
+
+    /**
+     * Recomputes Inv_Master from Inv_Ledger for the whole branch (condition
+     * "0") so that the quantity on hand copied into the count is accurate.
+     * Silent when nothing differs.
+     */
+    private JSONObject recomputeInventory() throws SQLException, GuanzonException, ExecutionException {
+        JSONObject loJSON = new JSONObject();
+
+        InventoryRecompute loRecompute = newRecompute(null);          // null = every item of the branch
+        if (!psIndustryCode.isEmpty()) {
+            loRecompute.setIndustry(psIndustryCode);                   // same industry the candidate query uses
+        }
+        loRecompute.setBackupFolder(poGRider.getApplPath() + "/excel export");
+
+        List<InventoryRecompute.Result> laDrift = loRecompute.getQuantityDrift();
+        if (laDrift.isEmpty()) {
+            loJSON.put("result", "success");
+            return loJSON;
+        }
+
+        //one confirmation, unless the caller already decided with setCorrectDrift(true)
+        if (!pbCorrectDrift) {
+            final String lsMesg = laDrift.size() + " item(s) have an Inv_Master quantity that does not match the ledger."
+                    + describeDrift(laDrift)
+                    + "\n\nRecompute the inventory now? A backup file is created first.";
+
+            boolean lbYes = onFxThread(() -> ShowMessageFX.YesNo(null, "Inventory Recompute", lsMesg));
+            if (!lbYes) {
+                loJSON.put("result", "error");
+                loJSON.put("message", "Inventory recompute was cancelled. The count was not generated.");
+                return loJSON;
+            }
+        }
+
+        //audit approval for users below the audit level, same pattern as setInclusion()
+        if (poGRider.getUserLevel() < UserRight.AUDIT) {
+            JSONObject loApproval = onFxThread(() -> ShowDialogFX.getUserApproval(poGRider));
+            if ("error".equals((String) loApproval.get("result"))) {
+                return loApproval;
+            }
+            if (Integer.parseInt(loApproval.get("nUserLevl").toString()) < UserRight.AUDIT) {
+                loJSON.put("result", "error");
+                loJSON.put("message", "User is not an authorized approving officer.");
+                return loJSON;
+            }
+        }
+
+        try {
+            if (!pbWthParent) {
+                poGRider.beginTrans("UpdateRecord", "Inventory Recompute", SOURCE_CODE, getMaster().getTransactionNo());
+            }
+            int lnFixed = loRecompute.UpdateRecord();                 // writes the backup CSV first, then updates
+            if (!pbWthParent) {
+                poGRider.commitTrans();
+            }
+//        psRecomputeMsg = "\n" + lnFixed + " Inv_Master record(s) were recomputed. Backup: " + loRecompute.getBackupFile();
+        } catch (IOException | SQLException | GuanzonException e) {
+            if (!pbWthParent) {
+                poGRider.rollbackTrans();
+            }
+            loJSON = new JSONObject();
+            loJSON.put("result", "error");
+            loJSON.put("message", "Unable to recompute Inv_Master: " + e.getMessage());
+            return loJSON;
+        }
+
+        loJSON = new JSONObject();
+        loJSON.put("result", "success");
+        return loJSON;
+    }
+
+    private <T> T onFxThread(Callable<T> foCall) throws ExecutionException {
+        if (Platform.isFxApplicationThread()) {
+            try {
+                return foCall.call();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        FutureTask<T> loTask = new FutureTask<>(foCall);
+        Platform.runLater(loTask);
+        try {
+            return loTask.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
         }
     }
 }
