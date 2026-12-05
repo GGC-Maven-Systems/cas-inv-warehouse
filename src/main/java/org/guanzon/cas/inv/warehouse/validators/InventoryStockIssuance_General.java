@@ -56,7 +56,7 @@ public class InventoryStockIssuance_General implements GValidator {
     public void setOthers(ArrayList<Object> value) {
         throw new UnsupportedOperationException("Not supported yet.");
     }
-
+   
     @Override
     public JSONObject validate() {
         try {

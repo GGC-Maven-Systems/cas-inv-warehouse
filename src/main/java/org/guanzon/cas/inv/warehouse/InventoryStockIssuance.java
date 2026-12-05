@@ -1374,7 +1374,8 @@ public class InventoryStockIssuance extends Transaction {
                 && !getMaster().getTownId().isEmpty()) {
             lsSQL = MiscUtil.addCondition(lsSQL, " e.sTownIDxx = " + SQLUtil.toSQL(getMaster().getTownId()));
         }
-        lsSQL = MiscUtil.addCondition(lsSQL, " b.nApproved > 0 AND b.nApproved > (b.nCancelld + b.nIssueQty + b.nOrderQty) ");
+        //c/o maam she/diego /shan 2026-12-02
+        lsSQL = MiscUtil.addCondition(lsSQL, " b.nApproved > 0 AND b.nApproved > (b.nIssueQty + b.nOrderQty) ");
         lsSQL = MiscUtil.addCondition(lsSQL, "a.cProcessd = " + SQLUtil.toSQL(RecordStatus.ACTIVE));
         lsSQL = MiscUtil.addCondition(lsSQL, "d.sClustrID = " + SQLUtil.toSQL(getMaster().getClusterID()));
 

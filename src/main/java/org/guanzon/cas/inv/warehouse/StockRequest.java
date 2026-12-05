@@ -827,6 +827,7 @@ public class StockRequest extends Transaction {
 
         Inventory object = new InvControllers(poGRider, logwrapr).Inventory();
         object.getModel().setRecordStatus(RecordStatus.ACTIVE);
+        object.setRecordStatus(RecordStatus.ACTIVE);
 
         poJSON = object.searchRecord(value, byCode, null, brandId, psIndustryCode, psCategorCD);
 
