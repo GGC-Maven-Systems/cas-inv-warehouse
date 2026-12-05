@@ -59,6 +59,7 @@ import org.guanzon.appdriver.iface.GValidator;
 import org.guanzon.appdriver.token.RequestAccess;
 import org.guanzon.cas.client.model.Model_Client_Master;
 import org.guanzon.cas.client.services.ClientModels;
+import org.guanzon.cas.inv.InvTransCons;
 import org.json.simple.JSONObject;
 import org.guanzon.cas.inv.warehouse.status.InventoryCountStatus;
 import org.guanzon.cas.inv.InventoryTransaction;
@@ -762,7 +763,12 @@ public class InventoryCount extends Transaction {
                                 return poJSON;
                             }
                             if(loDetail.isReverse()){
-                                loInvDetail.add(loDetail);
+                                System.out.println("Inv Cost : " + loDetail.getInventoryCost());
+                                loInvDetail.add(new InvModels(poGRider).InventoryAdjustmentDetail());
+                                poJSON = loInvDetail.get(loInvDetail.size()-1).openRecord(lsTransNo,lnRow);
+                                if (!isJSONSuccess(poJSON)) {
+                                    return poJSON;
+                                }
                                 //To follow serialize item
 //                                if(loDetail.isSerialized()){
 //                                    //populate serial
@@ -875,6 +881,7 @@ public class InventoryCount extends Transaction {
         try {
             Double ldblCost = 0.00;
             for (int lnCtr = 0; lnCtr <= laDetail.size() - 1; lnCtr++){
+                System.out.println("Inv Cost : " + laDetail.get(lnCtr).getInventoryCost());
                 if(laDetail.get(lnCtr).isReverse()){
                     ldblCost = ldblCost + laDetail.get(lnCtr).getInventoryCost();
                 }
@@ -931,23 +938,51 @@ public class InventoryCount extends Transaction {
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
                 String date = sdf.format(ldServerDate);
                 
-                TBJTransaction tbj = new TBJTransaction(SOURCE_CODE,loMaster.getIndustryCode(), loMaster.getCategoryCode()); 
+                TBJTransaction tbj = new TBJTransaction(InvTransCons.INVENTORY_ADJUSTMENT,loMaster.getIndustryCode(), loMaster.getCategoryCode()); 
                 tbj.setGRiderCAS(poGRider);
                 tbj.setData(jsondetail);
                 jsonmaster = tbj.processRequest();
                 int lnRow = 0;
+                Double ldblCredit = 0.00;
+                Double ldblDebit = 0.00;
                 if(jsonmaster.get("result").toString().equalsIgnoreCase("success")){
                     List<TBJEntry> xlist = tbj.getJournalEntries();
                     for (TBJEntry xlist1 : xlist) {
                         System.out.println("Account:" + xlist1.getAccount() );
                         System.out.println("Debit:" + xlist1.getDebit());
                         System.out.println("Credit:" + xlist1.getCredit());
-                        lnRow = loJournal.getDetailCount()-1;
+                        
+                        if(ldblCredit <= 0.00){
+                            ldblCredit = xlist1.getCredit();
+                        }
+                        
+                        if(ldblDebit <= 0.00){
+                            ldblDebit = xlist1.getDebit();
+                        }
+                        
+                        //Check Existing account code
+                        boolean lbExist = false;
+                        for(int lnCtr =0;lnCtr < loJournal.getDetailCount();lnCtr++){
+                            if(loJournal.Detail(lnCtr).getAccountCode() != null && !"".equals(loJournal.Detail(lnCtr).getAccountCode())){
+                                if(loJournal.Detail(lnCtr).getAccountCode().equals(xlist1.getAccount())){
+                                    ldblCredit = ldblCredit + xlist1.getCredit();
+                                    ldblDebit = ldblDebit + xlist1.getDebit();
+                                    lbExist = true;
+                                    lnRow = lnCtr;
+                                    break;
+                                }
+                            }
+                        }
+                        
+                        if(!lbExist){
+                            lnRow = loJournal.getDetailCount()-1;
+                            loJournal.AddDetail();
+                        }
                         loJournal.Detail(lnRow).setForMonthOf(SQLUtil.toDate(date, SQLUtil.FORMAT_SHORT_DATE));
                         loJournal.Detail(lnRow).setAccountCode(xlist1.getAccount());
-                        loJournal.Detail(lnRow).setCreditAmount(xlist1.getCredit());
-                        loJournal.Detail(lnRow).setDebitAmount(xlist1.getDebit());
-                        loJournal.AddDetail();
+                        loJournal.Detail(lnRow).setCreditAmount(ldblCredit);
+                        loJournal.Detail(lnRow).setDebitAmount(ldblDebit);
+                        
                     }
                 } else {
                     System.out.println(jsonmaster.toJSONString());
