@@ -1485,11 +1485,11 @@ public class InventoryCount extends Transaction {
 
         poJSON = new JSONObject();
 
-        if (InventoryCountStatus.POSTED.equals((String) poMaster.getValue("cTranStat"))) {
-            poJSON.put("result", "error");
-            poJSON.put("message", "Transaction was already posted.");
-            return poJSON;
-        }
+//        if (InventoryCountStatus.POSTED.equals((String) poMaster.getValue("cTranStat"))) {
+//            poJSON.put("result", "error");
+//            poJSON.put("message", "Transaction was already posted.");
+//            return poJSON;
+//        }
 //
 //        if (InventoryCountStatus.CONFIRMED.equals((String) poMaster.getValue("cTranStat"))) {
 //            poJSON.put("result", "error");
