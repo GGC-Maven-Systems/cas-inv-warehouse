@@ -145,6 +145,26 @@ public class InventoryCount_General implements GValidator {
             }
         }
         int lnDetailCount = 0;
+        if (paDetail.size() <= 0) {
+            poJSON.put("result", "error");
+            poJSON.put("message", "Detail is not set.");
+            return poJSON;
+        }
+
+        for (int lnCtr = 0; lnCtr < paDetail.size(); lnCtr++) {
+            if (paDetail.get(lnCtr).getStockId() != null
+                    && !paDetail.get(lnCtr).getStockId().isEmpty()) {
+
+                lnDetailCount++;
+
+            }
+        }
+
+        if (lnDetailCount <= 0) {
+            poJSON.put("result", "error");
+            poJSON.put("message", "Detail is not set.");
+            return poJSON;
+        }
         if (poMaster.getCounterNo() > 0) {
             if (poMaster.getCounterNo() == 1) {
                 for (int lnCtr = 0; lnCtr < paDetail.size(); lnCtr++) {

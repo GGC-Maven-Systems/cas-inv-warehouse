@@ -247,6 +247,11 @@ public class InventoryCount extends Transaction {
     public JSONObject SaveTransaction() throws SQLException, GuanzonException, CloneNotSupportedException {
         JSONObject loJSON = new JSONObject();
         loJSON = saveTransaction();
+
+        if (!"success".equals((String) loJSON.get("result"))) {
+//            poGRider.rollbackTrans();
+            return loJSON;
+        }
         OpenTransaction(getMaster().getTransactionNo());
         return loJSON;
     }
@@ -937,6 +942,11 @@ public class InventoryCount extends Transaction {
             poJSON.put("message", "No transacton was loaded.");
             return poJSON;
         }
+        if (InventoryCountStatus.VERIFIED.equals((String) poMaster.getValue("cTranStat"))) {
+            poJSON.put("result", "error");
+            poJSON.put("message", "Transaction was already Verified.");
+            return poJSON;
+        }
         if (InventoryCountStatus.CANCELLED.equals((String) poMaster.getValue("cTranStat"))) {
             poJSON.put("result", "error");
             poJSON.put("message", "Transaction was already Cancelled.");
@@ -1010,7 +1020,7 @@ public class InventoryCount extends Transaction {
 
                     //check if authorization request is already approved by all authorizing personnel
                     if (!check.isAuthOkay()) {
-                        poGRider.beginTrans("UPDATE STATUS", "ConfirmTransaction", SOURCE_CODE, getMaster().getTransactionNo());
+                        poGRider.beginTrans("UPDATE STATUS", "CancelTransaction", SOURCE_CODE, getMaster().getTransactionNo());
 
                         lsStatus = Character.toString((char) (64 + Integer.parseInt(lsStatus)));
                         poJSON = statusChange(poMaster.getTable(), (String) poMaster.getValue("sTransNox"), "", lsStatus, !lbConfirm, true);
@@ -1823,12 +1833,6 @@ public class InventoryCount extends Transaction {
             poJSON.put("message", "No Branch found.");
             return poJSON;
         }
-
-        // ─── Make sure Inv_Master matches the ledger BEFORE quantity on hand is read ───
-        poJSON = recomputeInventory();
-        if ("error".equals((String) poJSON.get("result"))) {
-            return poJSON;
-        }
         String lsSQL;
         // ─── Build period condition for exclusion ─────────────────────────────
         String lsPeriodCondition = "";
@@ -1855,7 +1859,8 @@ public class InventoryCount extends Transaction {
             lsSQL = "SELECT b.sStockIDx"
                     + " FROM Inventory_Count_Master a"
                     + " INNER JOIN Inventory_Count_Detail b ON a.sTransNox = b.sTransNox"
-                    + " WHERE a.sBranchCd = " + SQLUtil.toSQL(poGRider.getBranchCode());
+                    + " WHERE a.sBranchCd = " + SQLUtil.toSQL(poGRider.getBranchCode())
+                    + " AND a.cTranStat NOT IN ('3')";
 
             if (!lsPeriodCondition.isEmpty()) {
                 lsSQL += " AND " + lsPeriodCondition;
@@ -2832,7 +2837,7 @@ public class InventoryCount extends Transaction {
      * "0") so that the quantity on hand copied into the count is accurate.
      * Silent when nothing differs.
      */
-    private JSONObject recomputeInventory() throws SQLException, GuanzonException, ExecutionException {
+    public JSONObject recomputeInventory() throws SQLException, GuanzonException, ExecutionException {
         JSONObject loJSON = new JSONObject();
 
         InventoryRecompute loRecompute = newRecompute(null);          // null = every item of the branch
