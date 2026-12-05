@@ -839,7 +839,7 @@ public class InventoryCount extends Transaction {
                         loTransDebit.saveTransaction();
                         
                         //Generate Journal
-                        poJSON = generateJournal(fsStatus, loMaster, loInvDetail);
+                        poJSON = generateJournal(InvAdjustmentStatus.CONFIRMED, loMaster, loInvDetail);
                         if(!isJSONSuccess(poJSON)){
                             return poJSON;
                         }
