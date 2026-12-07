@@ -1981,6 +1981,7 @@ public class InventoryCount extends Transaction {
         poReportJasper.addParameter("sAddressx", poGRider.getAddress());
 //        poReportJasper.addParameter("sCompnyNm", poGRider.getClientName());
         poReportJasper.addParameter("sTransNox", getMaster().getTransactionNo());
+        poReportJasper.addParameter("TransactionDate", SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
         poReportJasper.addParameter("sRemarksx", getMaster().getRemarks() == null ? "" : getMaster().getRemarks());
         poReportJasper.addParameter("DatePrinted", SQLUtil.dateFormat(poGRider.getServerDate(), SQLUtil.FORMAT_TIMESTAMP));
         poReportJasper.addParameter("watermarkImagePath", poGRider.getReportPath() + "images\\blank.png");
@@ -2019,7 +2020,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsConfirmedDate = dModified.format(formatter);
@@ -2032,7 +2033,7 @@ public class InventoryCount extends Transaction {
         lsSQL = " SELECT sModified, dModified "
                 + " FROM Transaction_Status_History "
                 + " WHERE sTableNme ='Inventory_Count_Master' "
-                + " AND cRefrStat = '2' AND cTranStat = '2' ORDER BY dModified DESC";
+                + " AND cRefrStat = '2' AND cTranStat = '1' ORDER BY dModified DESC";
         lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
         System.out.println("Execute SQL : " + lsSQL);
         loRS = poGRider.executeQuery(lsSQL);
@@ -2040,7 +2041,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsVeriedDate = dModified.format(formatter);
@@ -2053,7 +2054,7 @@ public class InventoryCount extends Transaction {
         lsSQL = " SELECT sModified, dModified "
                 + " FROM Transaction_Status_History "
                 + " WHERE sTableNme ='Inventory_Count_Master' "
-                + " AND cRefrStat = '4' AND cTranStat = '4' ORDER BY dModified DESC";
+                + " AND cRefrStat = '4' AND cTranStat = '1' ORDER BY dModified DESC";
         lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
         System.out.println("Execute SQL : " + lsSQL);
         loRS = poGRider.executeQuery(lsSQL);
@@ -2061,7 +2062,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsPostedDate = dModified.format(formatter);
@@ -2073,7 +2074,7 @@ public class InventoryCount extends Transaction {
 
         poReportJasper.addParameter("PrepNme", lsPreparedBy + " - " + lsPreparedByDate);
         poReportJasper.addParameter("ConfirmNme", lsConfirmedBy + " - " + lsConfirmedDate);
-        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedBy);
+        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedDate);
         poReportJasper.addParameter("PostedNme", lsPostedBy + " - " + lsPostedDate);
         poReportJasper.addParameter("ReceivrNme", "");
         //process by ResultSet
@@ -2212,6 +2213,8 @@ public class InventoryCount extends Transaction {
         poReportJasper.addParameter("sAddressx", poGRider.getAddress());
 //        poReportJasper.addParameter("sCompnyNm", getMaster().get);
         poReportJasper.addParameter("sTransNox", getMaster().getTransactionNo());
+        poReportJasper.addParameter("TransactionDate", SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+
         poReportJasper.addParameter("sRemarksx", getMaster().getRemarks() == null ? "" : getMaster().getRemarks());
         poReportJasper.addParameter("DatePrinted", SQLUtil.dateFormat(poGRider.getServerDate(), SQLUtil.FORMAT_TIMESTAMP));
         poReportJasper.addParameter("watermarkImagePath", poGRider.getReportPath() + "images\\blank.png");
@@ -2250,7 +2253,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsConfirmedDate = dModified.format(formatter);
@@ -2263,7 +2266,7 @@ public class InventoryCount extends Transaction {
         lsSQL = " SELECT sModified, dModified "
                 + " FROM Transaction_Status_History "
                 + " WHERE sTableNme ='Inventory_Count_Master' "
-                + " AND cRefrStat = '2' AND cTranStat = '2' ORDER BY dModified DESC";
+                + " AND cRefrStat = '2' AND cTranStat = '1' ORDER BY dModified DESC";
         lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
         System.out.println("Execute SQL : " + lsSQL);
         loRS = poGRider.executeQuery(lsSQL);
@@ -2271,7 +2274,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsVeriedDate = dModified.format(formatter);
@@ -2284,7 +2287,7 @@ public class InventoryCount extends Transaction {
         lsSQL = " SELECT sModified, dModified "
                 + " FROM Transaction_Status_History "
                 + " WHERE sTableNme ='Inventory_Count_Master' "
-                + " AND cRefrStat = '4' AND cTranStat = '4' ORDER BY dModified DESC";
+                + " AND cRefrStat = '4' AND cTranStat = '1' ORDER BY dModified DESC";
         lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
         System.out.println("Execute SQL : " + lsSQL);
         loRS = poGRider.executeQuery(lsSQL);
@@ -2292,7 +2295,7 @@ public class InventoryCount extends Transaction {
         if (MiscUtil.RecordCount(loRS) > 0L) {
             if (loRS.next()) {
                 if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
-                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : getSysUser(poGRider.Decrypt(loRS.getString("sModified")));
                     LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
                     DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
                     lsPostedDate = dModified.format(formatter);
@@ -2304,7 +2307,7 @@ public class InventoryCount extends Transaction {
 
         poReportJasper.addParameter("PrepNme", lsPreparedBy + " - " + lsPreparedByDate);
         poReportJasper.addParameter("ConfirmNme", lsConfirmedBy + " - " + lsConfirmedDate);
-        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedBy);
+        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedDate);
         poReportJasper.addParameter("PostedNme", lsPostedBy + " - " + lsPostedDate);
         poReportJasper.addParameter("ReceivrNme", "");
         //process by ResultSet
