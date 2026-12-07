@@ -118,9 +118,9 @@ public class InventoryStockRequestApproval_General implements GValidator {
         }
         
         if (poMaster.getProcessed()) {
-            if (poGRider.getUserLevel() <= UserRight.ENCODER) {
-                isRequiredApproval = true;
-            }
+//            if (poGRider.getUserLevel() <= UserRight.ENCODER) {
+//                isRequiredApproval = true;
+//            }
         }
         poJSON.put("result", "success");
         poJSON.put("isRequiredApproval", isRequiredApproval);
