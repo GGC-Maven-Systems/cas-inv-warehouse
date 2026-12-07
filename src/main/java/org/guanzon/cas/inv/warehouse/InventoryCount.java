@@ -53,7 +53,6 @@ import org.guanzon.appdriver.base.SQLUtil;
 import org.guanzon.appdriver.base.WebFile;
 import org.guanzon.appdriver.constant.EditMode;
 import org.guanzon.appdriver.constant.RecordStatus;
-import org.guanzon.appdriver.constant.TransactionStatus;
 import org.guanzon.appdriver.constant.UserRight;
 import org.guanzon.appdriver.iface.GValidator;
 import org.guanzon.appdriver.token.RequestAccess;
@@ -65,7 +64,6 @@ import org.guanzon.cas.inv.warehouse.status.InventoryCountStatus;
 import org.guanzon.cas.inv.InventoryTransaction;
 import org.guanzon.cas.inv.model.Model_Inv_Adjustment_Detail;
 import org.guanzon.cas.inv.model.Model_Inv_Adjustment_Master;
-import org.guanzon.cas.inv.model.Model_Inv_Adjustment_Serial;
 import org.guanzon.cas.inv.services.InvModels;
 import org.guanzon.cas.inv.status.InvAdjustmentStatus;
 import org.guanzon.cas.inv.utility.InventoryRecompute;
@@ -410,8 +408,39 @@ public class InventoryCount extends Transaction {
             return poJSON;
         }
 
-        getMaster().setCounterNo(getMaster().getCounterNo() + 1);
-        return updateTransaction();
+        int lnNewCounter = getMaster().getCounterNo() + 1;
+        getMaster().setCounterNo(lnNewCounter);
+
+        poJSON = updateTransaction();
+        if ("error".equals((String) poJSON.get("result"))) {
+            return poJSON;
+        }
+
+        //prefill the new count round so the user only edits the values that differ
+        for (Model loModel : paDetail) {
+            Model_Inventory_Count_Detail loDetail = (Model_Inventory_Count_Detail) loModel;
+
+            String lsStockId = loDetail.getStockId();
+            if (lsStockId == null || lsStockId.trim().isEmpty()) {
+                continue; //skip the blank auto-added row
+            }
+
+            switch (lnNewCounter) {
+                case 1: //first count starts from system quantity on hand
+                    loDetail.setActualCounter01(loDetail.getQuantityOnHand());
+                    break;
+//                case 2: //second count starts from first count
+//                    loDetail.setActualCounter02(loDetail.getActualCounter01());
+//                    break;
+//                case 3: //third count starts from second count
+//                    loDetail.setActualCounter03(loDetail.getActualCounter02());
+//                    break;
+                default:
+                    break;
+            }
+        }
+
+        return poJSON;
     }
 
     @Override
@@ -475,9 +504,11 @@ public class InventoryCount extends Transaction {
                     psApprovalUser = poJSON.get("sUserIDxx") != null
                             ? poJSON.get("sUserIDxx").toString()
                             : poGRider.getUserID();
+                    setApproving(psApprovalUser);
                 }
             } else {
                 psApprovalUser = poGRider.getUserID();
+                setApproving(poGRider.getUserID());
             }
         }
         return poJSON;
@@ -565,6 +596,8 @@ public class InventoryCount extends Transaction {
                             if (!"success".equalsIgnoreCase((String) poJSON.get("result"))) {
                                 return poJSON;
                             }
+
+                            setApproving(lsUserIDxx);
                         }
                     }
 
@@ -621,26 +654,25 @@ public class InventoryCount extends Transaction {
         poJSON.put("result", "success");
         return poJSON;
     }
-    
-    
+
     //Create / Update Inventory Adjustment and Journal - Added by Arsiela 12-02-2026
-    private JSONObject generateInvAdjustment(String fsStatus){
+    private JSONObject generateInvAdjustment(String fsStatus) {
         try {
             poJSON = new JSONObject();
-            
-            String lsAdjustmentTransactionNo =  MiscUtil.getNextCode("Inv_Adjustment_Master", "sTransNox", true, poGRider.getGConnection().getConnection(), poGRider.getBranchCode());
+
+            String lsAdjustmentTransactionNo = MiscUtil.getNextCode("Inv_Adjustment_Master", "sTransNox", true, poGRider.getGConnection().getConnection(), poGRider.getBranchCode());
             if (lsAdjustmentTransactionNo == null || lsAdjustmentTransactionNo.isEmpty()) {
                 poJSON.put("result", "error");
                 poJSON.put("message", "Unable to get Adjustment Transaction No.");
                 return poJSON;
 
             }
-            
+
             Model_Inv_Adjustment_Master loMaster = new InvModels(poGRider).InventoryAdjustmentMaster();
             List<Model_Inv_Adjustment_Detail> loInvDetail = new ArrayList<>();
 //            List<Model_Inv_Adjustment_Serial> loInvSerial = new ArrayList<>();
-            
-            if(InventoryCountStatus.VERIFIED.equals(fsStatus)){
+
+            if (InventoryCountStatus.VERIFIED.equals(fsStatus)) {
                 loMaster.newRecord();
                 loMaster.setBranchCode(getMaster().getBranchCode());
                 loMaster.setCategoryCode(getMaster().getCategoryId());
@@ -648,7 +680,7 @@ public class InventoryCount extends Transaction {
                 loMaster.setCompanyId(getMaster().Branch().getCompanyId());
                 loMaster.setSourceCode(SOURCE_CODE);
                 loMaster.setSourceNo(getMaster().getTransactionNo());
-                
+
                 int lnCounterNo = getMaster().getCounterNo();
                 for (Model loDetail : paDetail) {
                     Model_Inventory_Count_Detail detail = (Model_Inventory_Count_Detail) loDetail;
@@ -656,7 +688,7 @@ public class InventoryCount extends Transaction {
                     if (detail.getStockId() == null) {
                         continue;
                     }
-                    
+
                     //determine actual count based on which counter verify this transaction
                     Double lnActualCount = null;
                     if (lnCounterNo == 1) {
@@ -677,49 +709,54 @@ public class InventoryCount extends Transaction {
                     if (Math.abs(lnQtyAdjustment) < 0.0000001) {
                         continue;
                     }
-                    
+
                     loInvDetail.add(new InvModels(poGRider).InventoryAdjustmentDetail());
-                    int lnRow = loInvDetail.size()-1;
+                    int lnRow = loInvDetail.size() - 1;
                     loInvDetail.get(lnRow).newRecord();
                     loInvDetail.get(lnRow).setStockId(detail.getStockId());
                     loInvDetail.get(lnRow).setSerialized(detail.Inventory().isSerialized() ? "1" : "0");
                     loInvDetail.get(lnRow).setInventoryCost(detail.Inventory().getCost().doubleValue());
-                    
+
                     //verified with ma'am she 12-05-2026
                     if (lnQtyAdjustment < 0) {
                         //actual count > system qty on hand -> extra stock found -> QtyIn (positive)
                         loInvDetail.get(lnRow).setDebitQuantity(Math.abs(lnQtyAdjustment));
-                    } else { 
+                    } else {
                         //system qty on hand > actual count -> stock missing -> QtyOut (positive)
                         loInvDetail.get(lnRow).setCreditQuantity(lnQtyAdjustment);
                     }
                 }
-                
-                if(!loInvDetail.isEmpty()){
-                    lsAdjustmentTransactionNo =  MiscUtil.getNextCode("Inv_Adjustment_Master", "sTransNox", true, poGRider.getGConnection().getConnection(), poGRider.getBranchCode());
+
+                if (!loInvDetail.isEmpty()) {
+                    lsAdjustmentTransactionNo = MiscUtil.getNextCode("Inv_Adjustment_Master", "sTransNox", true, poGRider.getGConnection().getConnection(), poGRider.getBranchCode());
                     loMaster.setTransactionNo(lsAdjustmentTransactionNo);
                     loMaster.setEntryNo(loInvDetail.size());
                     poJSON = loMaster.saveRecord();
-                    if(!isJSONSuccess(poJSON)){
+                    if (!isJSONSuccess(poJSON)) {
                         return poJSON;
                     }
 
-                    for(int lnCtr = 0;lnCtr < loInvDetail.size();lnCtr++){
+                    for (int lnCtr = 0; lnCtr < loInvDetail.size(); lnCtr++) {
                         loInvDetail.get(lnCtr).setTransactionNo(lsAdjustmentTransactionNo);
-                        loInvDetail.get(lnCtr).setEntryNo(lnCtr+1);
+                        loInvDetail.get(lnCtr).setEntryNo(lnCtr + 1);
                         poJSON = loInvDetail.get(lnCtr).saveRecord();
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
                     }
                 }
-                
+
             } else {
+                if (!getMaster().InventoryCountType().isAllowBalanceForward()) {
+                    poJSON.put("result", "success");
+                    return poJSON;
+                }
+
                 //Update Inv_Adjustment_Master
                 String lsTransNo = "";
-                String lsSQL = MiscUtil.addCondition(MiscUtil.makeSelect(loMaster), 
-                                                    " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo())
-                                                    +  " AND sSourceCd =  " + SQLUtil.toSQL(SOURCE_CODE));
+                String lsSQL = MiscUtil.addCondition(MiscUtil.makeSelect(loMaster),
+                        " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo())
+                        + " AND sSourceCd =  " + SQLUtil.toSQL(SOURCE_CODE));
                 System.out.println("Execute SQL : " + lsSQL);
                 ResultSet loRS = poGRider.executeQuery(lsSQL);
                 if (MiscUtil.RecordCount(loRS) > 0L) {
@@ -729,43 +766,43 @@ public class InventoryCount extends Transaction {
                     }
                 }
                 MiscUtil.close(loRS);
-                
-                if(lsTransNo != null && !"".equals(lsTransNo)){
+
+                if (lsTransNo != null && !"".equals(lsTransNo)) {
                     poJSON = loMaster.openRecord(lsTransNo);
-                    if(!isJSONSuccess(poJSON)){
+                    if (!isJSONSuccess(poJSON)) {
                         return poJSON;
                     }
-                    
-                    if(InventoryCountStatus.CANCELLED.equals(fsStatus)){
+
+                    if (InventoryCountStatus.CANCELLED.equals(fsStatus)) {
                         poJSON = loMaster.updateRecord();
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
-                        
+
                         loMaster.setTransactionStatus(InvAdjustmentStatus.VOID);
                         poJSON = loMaster.saveRecord();
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
                     } else {
                         loInvDetail = new ArrayList<>();
-                        
+
                         //Update Inventory Transaction
                         int lnRow = loMaster.getEntryNo();
                         Model_Inv_Adjustment_Detail loDetail = new InvModels(poGRider).InventoryAdjustmentDetail();
                         InventoryTransaction loTransDebit = new InventoryTransaction(poGRider);
                         InventoryTransaction loTransCredit = new InventoryTransaction(poGRider);  //generate ledger
                         loTransCredit.InventoryAdjustment(lsTransNo, (Date) loMaster.getTransactionDate(), true);
-                        loTransDebit.InventoryAdjustment(lsTransNo, (Date)  loMaster.getTransactionDate(), false);
+                        loTransDebit.InventoryAdjustment(lsTransNo, (Date) loMaster.getTransactionDate(), false);
                         while (lnRow > 0) {
-                            poJSON = loDetail.openRecord(lsTransNo,lnRow);
+                            poJSON = loDetail.openRecord(lsTransNo, lnRow);
                             if (!isJSONSuccess(poJSON)) {
                                 return poJSON;
                             }
-                            if(loDetail.isReverse()){
+                            if (loDetail.isReverse()) {
                                 System.out.println("Inv Cost : " + loDetail.getInventoryCost());
                                 loInvDetail.add(new InvModels(poGRider).InventoryAdjustmentDetail());
-                                poJSON = loInvDetail.get(loInvDetail.size()-1).openRecord(lsTransNo,lnRow);
+                                poJSON = loInvDetail.get(loInvDetail.size() - 1).openRecord(lsTransNo, lnRow);
                                 if (!isJSONSuccess(poJSON)) {
                                     return poJSON;
                                 }
@@ -822,46 +859,46 @@ public class InventoryCount extends Transaction {
 //                                        }
 //                                    }
 //                                } else {
-                                    if (loDetail.getCreditQuantity()> 0.00) {
-                                        loTransCredit.addDetail(poGRider.getIndustry(), loDetail.getStockId(),
-                                                "0",
-                                                loDetail.getCreditQuantity(),
-                                                0,
-                                                loDetail.getInventoryCost());
-                                    } else {
-                                        loTransDebit.addDetail(poGRider.getIndustry(), loDetail.getStockId(),
-                                                "0",
-                                                loDetail.getDebitQuantity(),
-                                                0,
-                                                loDetail.getInventoryCost());
-                                    }
+                                if (loDetail.getCreditQuantity() > 0.00) {
+                                    loTransCredit.addDetail(poGRider.getIndustry(), loDetail.getStockId(),
+                                            "0",
+                                            loDetail.getCreditQuantity(),
+                                            0,
+                                            loDetail.getInventoryCost());
+                                } else {
+                                    loTransDebit.addDetail(poGRider.getIndustry(), loDetail.getStockId(),
+                                            "0",
+                                            loDetail.getDebitQuantity(),
+                                            0,
+                                            loDetail.getInventoryCost());
+                                }
 //                                }
                             }
-                            
+
                             lnRow--;
                         }
 
                         loTransCredit.saveTransaction();
                         loTransDebit.saveTransaction();
-                        
+
                         //Generate Journal
                         poJSON = generateJournal(InvAdjustmentStatus.CONFIRMED, loMaster, loInvDetail);
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
 
                         poJSON = loMaster.updateRecord();
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
                         loMaster.setTransactionStatus(InvAdjustmentStatus.CONFIRMED);
                         poJSON = loMaster.saveRecord();
-                        if(!isJSONSuccess(poJSON)){
+                        if (!isJSONSuccess(poJSON)) {
                             return poJSON;
                         }
 
                     }
-                
+
                 }
             }
         } catch (SQLException | GuanzonException ex) {
@@ -870,62 +907,61 @@ public class InventoryCount extends Transaction {
             poJSON.put("message", MiscUtil.getException(ex));
             return poJSON;
         }
-            
+
         poJSON.put("result", "success");
         return poJSON;
     }
-    
-    
-    private JSONObject generateJournal(String fsStatus, Model_Inv_Adjustment_Master loMaster, List<Model_Inv_Adjustment_Detail> laDetail){
+
+    private JSONObject generateJournal(String fsStatus, Model_Inv_Adjustment_Master loMaster, List<Model_Inv_Adjustment_Detail> laDetail) {
         poJSON = new JSONObject();
         try {
             Double ldblCost = 0.00;
-            for (int lnCtr = 0; lnCtr <= laDetail.size() - 1; lnCtr++){
+            for (int lnCtr = 0; lnCtr <= laDetail.size() - 1; lnCtr++) {
                 System.out.println("Inv Cost : " + laDetail.get(lnCtr).getInventoryCost());
-                if(laDetail.get(lnCtr).isReverse()){
+                if (laDetail.get(lnCtr).isReverse()) {
                     ldblCost = ldblCost + laDetail.get(lnCtr).getInventoryCost();
                 }
-                
-                if(ldblCost > 0.00){
+
+                if (ldblCost > 0.00) {
                     break;
                 }
             }
-            
+
             //no journal to be created when total cost of debit / credit is 0.00
-            if(ldblCost <= 0.00){
+            if (ldblCost <= 0.00) {
                 poJSON = setJSON("success", "success");
                 return poJSON;
             }
-            
+
             Journal loJournal = new CashflowControllers(poGRider, logwrapr).Journal();
             poJSON = loJournal.InitTransaction();
-            if(!isJSONSuccess(poJSON)){
+            if (!isJSONSuccess(poJSON)) {
                 return poJSON;
             }
-            if(fsStatus.equals(InvAdjustmentStatus.CONFIRMED)){
+            if (fsStatus.equals(InvAdjustmentStatus.CONFIRMED)) {
                 poJSON = loJournal.NewTransaction();
-                if(!isJSONSuccess(poJSON)){
+                if (!isJSONSuccess(poJSON)) {
                     return poJSON;
                 }
-                
+
                 Date ldServerDate = poGRider.getServerDate();
-                
+
                 //Retrieve TBJ
                 //retreiving using column index
                 JSONObject jsonmaster = new JSONObject();
-                for (int lnCtr = 1; lnCtr <= loMaster.getColumnCount(); lnCtr++){
+                for (int lnCtr = 1; lnCtr <= loMaster.getColumnCount(); lnCtr++) {
                     System.out.println(loMaster.getColumn(lnCtr) + " ->> " + loMaster.getValue(lnCtr));
-                    jsonmaster.put(loMaster.getColumn(lnCtr),  loMaster.getValue(lnCtr));
+                    jsonmaster.put(loMaster.getColumn(lnCtr), loMaster.getValue(lnCtr));
                 }
-                    
+
                 JSONArray jsondetails = new JSONArray();
                 JSONObject jsondetail = new JSONObject();
-                for (int lnCtr = 0; lnCtr <= laDetail.size() - 1; lnCtr++){
-                    if(laDetail.get(lnCtr).isReverse()){
+                for (int lnCtr = 0; lnCtr <= laDetail.size() - 1; lnCtr++) {
+                    if (laDetail.get(lnCtr).isReverse()) {
                         jsondetail = new JSONObject();
-                        for (int lnCol = 1; lnCol <= laDetail.get(lnCtr).getColumnCount(); lnCol++){
+                        for (int lnCol = 1; lnCol <= laDetail.get(lnCtr).getColumnCount(); lnCol++) {
                             System.out.println(laDetail.get(lnCtr).getColumn(lnCol) + " ->> " + laDetail.get(lnCtr).getValue(lnCol));
-                            jsondetail.put(laDetail.get(lnCtr).getColumn(lnCol),  laDetail.get(lnCtr).getValue(lnCol));
+                            jsondetail.put(laDetail.get(lnCtr).getColumn(lnCol), laDetail.get(lnCtr).getValue(lnCol));
                         }
                         jsondetails.add(jsondetail);
                     }
@@ -934,37 +970,37 @@ public class InventoryCount extends Transaction {
                 jsondetail = new JSONObject();
                 jsondetail.put("Inv_Adjustment_Master", jsonmaster);
                 jsondetail.put("Inv_Adjustment_Detail", jsondetails);
-                    
+
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
                 String date = sdf.format(ldServerDate);
-                
-                TBJTransaction tbj = new TBJTransaction(InvTransCons.INVENTORY_ADJUSTMENT,loMaster.getIndustryCode(), loMaster.getCategoryCode()); 
+
+                TBJTransaction tbj = new TBJTransaction(InvTransCons.INVENTORY_ADJUSTMENT, loMaster.getIndustryCode(), loMaster.getCategoryCode());
                 tbj.setGRiderCAS(poGRider);
                 tbj.setData(jsondetail);
                 jsonmaster = tbj.processRequest();
                 int lnRow = 0;
                 Double ldblCredit = 0.00;
                 Double ldblDebit = 0.00;
-                if(jsonmaster.get("result").toString().equalsIgnoreCase("success")){
+                if (jsonmaster.get("result").toString().equalsIgnoreCase("success")) {
                     List<TBJEntry> xlist = tbj.getJournalEntries();
                     for (TBJEntry xlist1 : xlist) {
-                        System.out.println("Account:" + xlist1.getAccount() );
+                        System.out.println("Account:" + xlist1.getAccount());
                         System.out.println("Debit:" + xlist1.getDebit());
                         System.out.println("Credit:" + xlist1.getCredit());
-                        
-                        if(ldblCredit <= 0.00){
+
+                        if (ldblCredit <= 0.00) {
                             ldblCredit = xlist1.getCredit();
                         }
-                        
-                        if(ldblDebit <= 0.00){
+
+                        if (ldblDebit <= 0.00) {
                             ldblDebit = xlist1.getDebit();
                         }
-                        
+
                         //Check Existing account code
                         boolean lbExist = false;
-                        for(int lnCtr =0;lnCtr < loJournal.getDetailCount();lnCtr++){
-                            if(loJournal.Detail(lnCtr).getAccountCode() != null && !"".equals(loJournal.Detail(lnCtr).getAccountCode())){
-                                if(loJournal.Detail(lnCtr).getAccountCode().equals(xlist1.getAccount())){
+                        for (int lnCtr = 0; lnCtr < loJournal.getDetailCount(); lnCtr++) {
+                            if (loJournal.Detail(lnCtr).getAccountCode() != null && !"".equals(loJournal.Detail(lnCtr).getAccountCode())) {
+                                if (loJournal.Detail(lnCtr).getAccountCode().equals(xlist1.getAccount())) {
                                     ldblCredit = ldblCredit + xlist1.getCredit();
                                     ldblDebit = ldblDebit + xlist1.getDebit();
                                     lbExist = true;
@@ -973,16 +1009,16 @@ public class InventoryCount extends Transaction {
                                 }
                             }
                         }
-                        
-                        if(!lbExist){
-                            lnRow = loJournal.getDetailCount()-1;
+
+                        if (!lbExist) {
+                            lnRow = loJournal.getDetailCount() - 1;
                             loJournal.AddDetail();
                         }
                         loJournal.Detail(lnRow).setForMonthOf(SQLUtil.toDate(date, SQLUtil.FORMAT_SHORT_DATE));
                         loJournal.Detail(lnRow).setAccountCode(xlist1.getAccount());
                         loJournal.Detail(lnRow).setCreditAmount(ldblCredit);
                         loJournal.Detail(lnRow).setDebitAmount(ldblDebit);
-                        
+
                     }
                 } else {
                     System.out.println(jsonmaster.toJSONString());
@@ -994,91 +1030,91 @@ public class InventoryCount extends Transaction {
                 loJournal.Master().setIndustryCode(loMaster.getIndustryCode());
                 loJournal.Master().setBranchCode(loMaster.getBranchCode());
                 loJournal.Master().setDepartmentId(poGRider.getDepartment());
-                loJournal.Master().setTransactionDate(SQLUtil.toDate(date, SQLUtil.FORMAT_SHORT_DATE)); 
+                loJournal.Master().setTransactionDate(SQLUtil.toDate(date, SQLUtil.FORMAT_SHORT_DATE));
                 loJournal.Master().setCompanyId(loMaster.getCompanyId());
                 loJournal.Master().setSourceCode(getSourceCode());
                 loJournal.Master().setSourceNo(loMaster.getTransactionNo());
-                
+
                 //Validate Journal Detail
                 boolean lbValDetail = false;
-                for(int lnCtr = 0; lnCtr < loJournal.getDetailCount(); lnCtr++){
-                    if(loJournal.Detail(lnCtr).getAccountCode() != null && !"".equals(loJournal.Detail(lnCtr).getAccountCode())){
+                for (int lnCtr = 0; lnCtr < loJournal.getDetailCount(); lnCtr++) {
+                    if (loJournal.Detail(lnCtr).getAccountCode() != null && !"".equals(loJournal.Detail(lnCtr).getAccountCode())) {
                         lbValDetail = true;
                         break;
                     }
                 }
-                
-                if(!lbValDetail){
+
+                if (!lbValDetail) {
                     poJSON = setJSON("error", "No journal detail to be save."
-                                    + "\nCheck TBJ Entry for default journal detail value.");
+                            + "\nCheck TBJ Entry for default journal detail value.");
                     return poJSON;
                 }
-                
+
                 loJournal.setWithParent(true);
                 loJournal.setWithUI(false);
                 poJSON = loJournal.SaveTransaction();
-                if(!isJSONSuccess(poJSON)){
+                if (!isJSONSuccess(poJSON)) {
                     return poJSON;
                 }
-                
+
                 poJSON = loJournal.OpenTransaction(loJournal.Master().getTransactionNo());
-                if(!isJSONSuccess(poJSON)){
+                if (!isJSONSuccess(poJSON)) {
                     return poJSON;
                 }
 
                 loJournal.setWithParent(true);
                 loJournal.setWithUI(false);
                 poJSON = loJournal.ConfirmTransaction("ConfirmTransaction"); //Auto confirm journal
-                if(!isJSONSuccess(poJSON)){
+                if (!isJSONSuccess(poJSON)) {
                     return poJSON;
                 }
-                
+
             } else {
                 //Cancel the generated Journal
                 String lsJournalTransNo = getJournalTransNo(loMaster);
-                if(lsJournalTransNo != null && !"".equals(lsJournalTransNo)){
+                if (lsJournalTransNo != null && !"".equals(lsJournalTransNo)) {
                     poJSON = loJournal.OpenTransaction(lsJournalTransNo);
-                    if(!isJSONSuccess(poJSON)){
+                    if (!isJSONSuccess(poJSON)) {
                         return poJSON;
                     }
 
                     loJournal.setWithParent(true);
                     loJournal.setWithUI(false);
                     poJSON = loJournal.CancelTransaction("CancelTransaction");
-                    if(!isJSONSuccess(poJSON)){
+                    if (!isJSONSuccess(poJSON)) {
                         return poJSON;
                     }
                 }
             }
-            
+
         } catch (SQLException | GuanzonException | ScriptException | CloneNotSupportedException | ParseException | NullPointerException ex) {
             Logger.getLogger(getClass().getName()).log(Level.SEVERE, MiscUtil.getException(ex), ex);
             return setJSON("error", MiscUtil.getException(ex));
-        } 
-            
+        }
+
         poJSON = setJSON("success", "success");
         return poJSON;
     }
-    
-    private String getJournalTransNo(Model_Inv_Adjustment_Master loMaster){
+
+    private String getJournalTransNo(Model_Inv_Adjustment_Master loMaster) {
         String lsTransNo = "";
         try {
             Model_Journal_Master loObj = new CashflowModels(poGRider).Journal_Master();
             String lsSQL = MiscUtil.addCondition(MiscUtil.makeSelect(loObj),
-                            " sSourceNo = " + SQLUtil.toSQL(loMaster.getTransactionNo())
-                            + " AND sSourceCD = " + SQLUtil.toSQL(getSourceCode())
-                            + " AND sIndstCdx = " + SQLUtil.toSQL(loMaster.getIndustryCode())
-                            + " AND sCompnyCd = " + SQLUtil.toSQL(loMaster.getCompanyId())
-                            + " AND cTranStat != " + SQLUtil.toSQL(JournalStatus.CANCELLED)
-                            + " AND cTranStat != " + SQLUtil.toSQL(JournalStatus.VOID)
+                    " sSourceNo = " + SQLUtil.toSQL(loMaster.getTransactionNo())
+                    + " AND sSourceCD = " + SQLUtil.toSQL(getSourceCode())
+                    + " AND sIndstCdx = " + SQLUtil.toSQL(loMaster.getIndustryCode())
+                    + " AND sCompnyCd = " + SQLUtil.toSQL(loMaster.getCompanyId())
+                    + " AND cTranStat != " + SQLUtil.toSQL(JournalStatus.CANCELLED)
+                    + " AND cTranStat != " + SQLUtil.toSQL(JournalStatus.VOID)
             );
             System.out.println("Executing SQL: " + lsSQL);
             ResultSet loRS = poGRider.executeQuery(lsSQL);
-                if (MiscUtil.RecordCount(loRS) > 0) {
-                    if(loRS.next()){
-                        lsTransNo = loRS.getString("sTransNox");
-                    }
+            if (MiscUtil.RecordCount(loRS) > 0) {
+                if (loRS.next()) {
+                    lsTransNo = loRS.getString("sTransNox");
                 }
+            }
             MiscUtil.close(loRS);
         } catch (SQLException ex) {
             System.out.println("No record loaded.");
@@ -1222,12 +1258,12 @@ public class InventoryCount extends Transaction {
         }
         if (getMaster().InventoryCountType().isAllowBalanceForward()) {
             //Added by Arsiela 12-03-2026
-            poJSON = generateInvAdjustment(lsStatus); 
+            poJSON = generateInvAdjustment(lsStatus);
             if (!"success".equals((String) poJSON.get("result"))) {
                 poGRider.rollbackTrans();
                 return poJSON;
             }
-            
+
             //entry of adjustment
 //            int lnCounterNo = getMaster().getCounterNo();
 //            String lsAdjustmentTransactionNo = MiscUtil.getNextCode("Inventory_Adjustment", "sTransNox", true, poGRider.getGConnection().getConnection(), poGRider.getBranchCode());
@@ -1294,7 +1330,6 @@ public class InventoryCount extends Transaction {
 //                    return loAdjustmentResult;
 //                }
 //            }
-
         }
         if (check != null) {
             check.postAuth();
@@ -1347,9 +1382,9 @@ public class InventoryCount extends Transaction {
             poGRider.rollbackTrans();
             return poJSON;
         }
-        
+
         //Added by Arsiela 12-03-2026
-        poJSON = generateInvAdjustment(InventoryCountStatus.POSTED); 
+        poJSON = generateInvAdjustment(InventoryCountStatus.POSTED);
         if (!"success".equals((String) poJSON.get("result"))) {
             poGRider.rollbackTrans();
             return poJSON;
@@ -1417,7 +1452,6 @@ public class InventoryCount extends Transaction {
 //            poGRider.rollbackTrans();
 //            return poJSON;
 //        }
-
         poGRider.commitTrans();
 
         JSONObject loJSON = new JSONObject();
@@ -1543,9 +1577,9 @@ public class InventoryCount extends Transaction {
         if (!pbWthParent) {
             poGRider.beginTrans("UPDATE STATUS", "Cancel Transaction", SOURCE_CODE, getMaster().getTransactionNo());
         }
-        
+
         //Added by Arsiela 12-03-2026
-        poJSON = generateInvAdjustment(lsStatus); 
+        poJSON = generateInvAdjustment(lsStatus);
         if (!"success".equals((String) poJSON.get("result"))) {
             poGRider.rollbackTrans();
             return poJSON;
@@ -1840,18 +1874,17 @@ public class InventoryCount extends Transaction {
 
         poJSON = new JSONObject();
 
-        if (InventoryCountStatus.POSTED.equals((String) poMaster.getValue("cTranStat"))) {
-            poJSON.put("result", "error");
-            poJSON.put("message", "Transaction was already posted.");
-            return poJSON;
-        }
+//        if (InventoryCountStatus.POSTED.equals((String) poMaster.getValue("cTranStat"))) {
+//            poJSON.put("result", "error");
+//            poJSON.put("message", "Transaction was already posted.");
+//            return poJSON;
+//        }
 //
 //        if (InventoryCountStatus.CONFIRMED.equals((String) poMaster.getValue("cTranStat"))) {
 //            poJSON.put("result", "error");
 //            poJSON.put("message", "Transaction was already confirmed.");
 //            return poJSON;
 //        }
-
         if (InventoryCountStatus.CANCELLED.equals((String) poMaster.getValue("cTranStat"))) {
             poJSON.put("result", "error");
             poJSON.put("message", "Transaction was already cancelled.");
@@ -1941,11 +1974,12 @@ public class InventoryCount extends Transaction {
 
         }
         );
-        //add Parameter
-        poReportJasper.addParameter("sReportNm", "Inventory Count AS OF - " + SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+        //add Parameter//c/o maam she
+        //poReportJasper.addParameter("sReportNm", "Inventory Count AS OF - " + SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+        poReportJasper.addParameter("sReportNm", "Inventory Count");
         poReportJasper.addParameter("sBranchNm", poGRider.getBranchName());
         poReportJasper.addParameter("sAddressx", poGRider.getAddress());
-        poReportJasper.addParameter("sCompnyNm", poGRider.getClientName());
+//        poReportJasper.addParameter("sCompnyNm", poGRider.getClientName());
         poReportJasper.addParameter("sTransNox", getMaster().getTransactionNo());
         poReportJasper.addParameter("sRemarksx", getMaster().getRemarks() == null ? "" : getMaster().getRemarks());
         poReportJasper.addParameter("DatePrinted", SQLUtil.dateFormat(poGRider.getServerDate(), SQLUtil.FORMAT_TIMESTAMP));
@@ -1953,11 +1987,97 @@ public class InventoryCount extends Transaction {
 
         poReportJasper.addParameter("sPrintdBy", poGRider.getClientName() == null ? "" : poGRider.getClientName());
 
-        poReportJasper.setReportName("Inventory Count AS OF - " + SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+        poReportJasper.setReportName("Inventory Count");
         poReportJasper.setJasperPath(InventoryCountPrint.getJasperReport(psIndustryCode));
 
+        JSONObject loJSON = getEntryBy();
+        String entryBy = "";
+        String entryDate = "";
+
+        if ("success".equals((String) loJSON.get("result"))) {
+            entryBy = (String) loJSON.get("sCompnyNm");
+            entryDate = (String) loJSON.get("sEntryDte");
+        }
+        String lsPreparedBy = entryBy;
+        String lsPreparedByDate = entryDate;
+        String lsConfirmedBy = "";
+        String lsConfirmedDate = "";
+        String lsVeriedBy = "";
+        String lsVeriedDate = "";
+        String lsPostedBy = "";
+        String lsPostedDate = "";
+
+        //Confirm By 2026-12-05 -Maam She
+        String lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '1' AND cTranStat = '1' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        ResultSet loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsConfirmedDate = dModified.format(formatter);
+                    System.out.println("lsConfirmedBy : " + lsConfirmedBy);
+                }
+            }
+        }
+
+        //Verified By 2026-12-05 -Maam She
+        lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '2' AND cTranStat = '2' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsVeriedDate = dModified.format(formatter);
+                    System.out.println("lsVeriedBy : " + lsVeriedBy);
+                }
+            }
+        }
+
+        //Posted By 2026-12-05 -Maam She
+        lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '4' AND cTranStat = '4' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsPostedDate = dModified.format(formatter);
+                    System.out.println("lsPostedBy : " + lsPostedBy);
+                }
+            }
+        }
+        MiscUtil.close(loRS);
+
+        poReportJasper.addParameter("PrepNme", lsPreparedBy + " - " + lsPreparedByDate);
+        poReportJasper.addParameter("ConfirmNme", lsConfirmedBy + " - " + lsConfirmedDate);
+        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedBy);
+        poReportJasper.addParameter("PostedNme", lsPostedBy + " - " + lsPostedDate);
+        poReportJasper.addParameter("ReceivrNme", "");
         //process by ResultSet
-        String lsSQL = InventoryCountPrint.PrintRecordQuery();
+        lsSQL = InventoryCountPrint.PrintRecordQuery();
         lsSQL = MiscUtil.addCondition(lsSQL, "InventoryCountMaster.sTransNox = " + SQLUtil.toSQL(getMaster().getTransactionNo()));
 
         poReportJasper.setSQLReport(lsSQL);
@@ -1997,7 +2117,6 @@ public class InventoryCount extends Transaction {
 //            poJSON.put("message", "Transaction was already confirmed.");
 //            return poJSON;
 //        }
-
         if (InventoryCountStatus.CANCELLED.equals((String) poMaster.getValue("cTranStat"))) {
             poJSON.put("result", "error");
             poJSON.put("message", "Transaction was already cancelled.");
@@ -2088,10 +2207,10 @@ public class InventoryCount extends Transaction {
         }
         );
         //add Parameter
-        poReportJasper.addParameter("sReportNm", "Inventory Count AS OF - " + SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+        poReportJasper.addParameter("sReportNm", "Inventory Count");
         poReportJasper.addParameter("sBranchNm", poGRider.getBranchName());
         poReportJasper.addParameter("sAddressx", poGRider.getAddress());
-        poReportJasper.addParameter("sCompnyNm", poGRider.getClientName());
+//        poReportJasper.addParameter("sCompnyNm", getMaster().get);
         poReportJasper.addParameter("sTransNox", getMaster().getTransactionNo());
         poReportJasper.addParameter("sRemarksx", getMaster().getRemarks() == null ? "" : getMaster().getRemarks());
         poReportJasper.addParameter("DatePrinted", SQLUtil.dateFormat(poGRider.getServerDate(), SQLUtil.FORMAT_TIMESTAMP));
@@ -2099,11 +2218,97 @@ public class InventoryCount extends Transaction {
 
         poReportJasper.addParameter("sPrintdBy", poGRider.getClientName() == null ? "" : poGRider.getClientName());
 
-        poReportJasper.setReportName("Inventory Count AS OF - " + SQLUtil.dateFormat(getMaster().getTransactionDate(), SQLUtil.FORMAT_LONG_DATE));
+        poReportJasper.setReportName("Inventory Count");
         poReportJasper.setJasperPath(InventoryCountPrint.getJasperReport(psIndustryCode));
 
+        JSONObject loJSON = getEntryBy();
+        String entryBy = "";
+        String entryDate = "";
+
+        if ("success".equals((String) loJSON.get("result"))) {
+            entryBy = (String) loJSON.get("sCompnyNm");
+            entryDate = (String) loJSON.get("sEntryDte");
+        }
+        String lsPreparedBy = entryBy;
+        String lsPreparedByDate = entryDate;
+        String lsConfirmedBy = "";
+        String lsConfirmedDate = "";
+        String lsVeriedBy = "";
+        String lsVeriedDate = "";
+        String lsPostedBy = "";
+        String lsPostedDate = "";
+
+        //Confirm By 2026-12-05 -Maam She
+        String lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '1' AND cTranStat = '1' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        ResultSet loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsConfirmedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsConfirmedDate = dModified.format(formatter);
+                    System.out.println("lsConfirmedBy : " + lsConfirmedBy);
+                }
+            }
+        }
+
+        //Verified By 2026-12-05 -Maam She
+        lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '2' AND cTranStat = '2' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsVeriedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsVeriedDate = dModified.format(formatter);
+                    System.out.println("lsVeriedBy : " + lsVeriedBy);
+                }
+            }
+        }
+
+        //Posted By 2026-12-05 -Maam She
+        lsSQL = " SELECT sModified, dModified "
+                + " FROM Transaction_Status_History "
+                + " WHERE sTableNme ='Inventory_Count_Master' "
+                + " AND cRefrStat = '4' AND cTranStat = '4' ORDER BY dModified DESC";
+        lsSQL = MiscUtil.addCondition(lsSQL, " sSourceNo =  " + SQLUtil.toSQL(getMaster().getTransactionNo()));
+        System.out.println("Execute SQL : " + lsSQL);
+        loRS = poGRider.executeQuery(lsSQL);
+
+        if (MiscUtil.RecordCount(loRS) > 0L) {
+            if (loRS.next()) {
+                if (loRS.getString("sModified") != null && !"".equals(loRS.getString("sModified"))) {
+                    lsPostedBy = poGRider.Decrypt(loRS.getString("sModified")) == null ? "" : "";
+                    LocalDateTime dModified = loRS.getObject("dModified", LocalDateTime.class);
+                    DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM-dd-yyyy HH:mm:ss");
+                    lsPostedDate = dModified.format(formatter);
+                    System.out.println("lsPostedBy : " + lsPostedBy);
+                }
+            }
+        }
+        MiscUtil.close(loRS);
+
+        poReportJasper.addParameter("PrepNme", lsPreparedBy + " - " + lsPreparedByDate);
+        poReportJasper.addParameter("ConfirmNme", lsConfirmedBy + " - " + lsConfirmedDate);
+        poReportJasper.addParameter("VerifiedNme", lsVeriedBy + " - " + lsVeriedBy);
+        poReportJasper.addParameter("PostedNme", lsPostedBy + " - " + lsPostedDate);
+        poReportJasper.addParameter("ReceivrNme", "");
         //process by ResultSet
-        String lsSQL = InventoryCountPrint.PrintRecordQuery();
+        lsSQL = InventoryCountPrint.PrintRecordQuery();
         lsSQL = MiscUtil.addCondition(lsSQL, "InventoryCountMaster.sTransNox = " + SQLUtil.toSQL(getMaster().getTransactionNo())
                 + " HAVING nVariance <> 0 ");
 
@@ -2187,6 +2392,8 @@ public class InventoryCount extends Transaction {
                     poJSON.put("message", "User is not an authorized approving officer..");
                     return poJSON;
                 }
+
+                setApproving(lsUserIDxx);
             } //needs authorization thru authorization matrix
             else {
                 //show process needs authorization through the authority matrix
