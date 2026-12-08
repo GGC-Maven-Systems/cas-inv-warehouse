@@ -721,12 +721,13 @@ public class InventoryCount extends Transaction {
                     loInvDetail.get(lnRow).setInventoryCost(detail.Inventory().getCost().doubleValue());
 
                     //verified with ma'am she 12-05-2026
-                    if (lnQtyAdjustment < 0) {
+                    //correction maynard - c/o BR Variance Discussion by Maam Grace
+                    if (lnQtyAdjustment  > 0) {
                         //actual count > system qty on hand -> extra stock found -> QtyIn (positive)
                         loInvDetail.get(lnRow).setDebitQuantity(Math.abs(lnQtyAdjustment));
                     } else {
                         //system qty on hand > actual count -> stock missing -> QtyOut (positive)
-                        loInvDetail.get(lnRow).setCreditQuantity(lnQtyAdjustment);
+                        loInvDetail.get(lnRow).setCreditQuantity(Math.abs(lnQtyAdjustment));
                     }
                 }
 
