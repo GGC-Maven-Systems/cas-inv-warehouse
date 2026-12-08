@@ -3528,7 +3528,7 @@ public class InventoryCount extends Transaction {
     }
 
     private InventoryRecompute newRecompute(Collection<String> fasStockIDs) {
-        InventoryRecompute loRecompute = new InventoryRecompute(poGRider, getMaster().getBranchCode());
+        InventoryRecompute loRecompute = new InventoryRecompute(poGRider, psBranchCode);
         loRecompute.setCondition("0");                       // counts are posted with condition "0"
         if (!poGRider.getIndustry().isEmpty()) {
             loRecompute.setIndustry(poGRider.getIndustry()); // same industry PostTransaction() uses
