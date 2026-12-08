@@ -706,7 +706,7 @@ public class InventoryCount extends Transaction {
                         continue;
                     }
 
-                    double lnQtyAdjustment = detail.getQuantityOnHand() - lnActualCount;
+                    double lnQtyAdjustment = lnActualCount - detail.getQuantityOnHand();
 
                     //no variance, nothing to adjust
                     if (Math.abs(lnQtyAdjustment) < 0.0000001) {
