@@ -427,8 +427,11 @@ public class InventoryCount extends Transaction {
 
             switch (lnNewCounter) {
                 case 1: //first count starts from system quantity on hand
+                    if (loDetail.getQuantityOnHand() > 0){
                     loDetail.setActualCounter01(loDetail.getQuantityOnHand());
+                    }
                     break;
+                    
 //                case 2: //second count starts from first count
 //                    loDetail.setActualCounter02(loDetail.getActualCounter01());
 //                    break;
