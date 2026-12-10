@@ -3263,7 +3263,7 @@ public class InventoryCount extends Transaction {
                 + "    LEFT JOIN Branch c ON b.sBranchCd = c.sBranchCd"
                 + "           WHERE (cMainOffc = '1' AND b.cEmpRankx BETWEEN '01' AND '06' "
                 + "                     AND b.sEmployID = " + SQLUtil.toSQL(userID) + ")"
-                + "             OR  (b.sDeptIDxx IN ('033',034','026','A008')"
+                + "             OR  (b.sDeptIDxx IN ('033','034','026','A008')"
                 + "             AND b.sEmployID = " + SQLUtil.toSQL(userID) + ")";
 
         System.out.println("Employee eligibility: " + lsSQL);
