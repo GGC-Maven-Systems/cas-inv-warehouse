@@ -2949,12 +2949,12 @@ public class InventoryCount extends Transaction {
             return poJSON;
         }
 
-        if (poGRider.getUserLevel() < UserRight.AUDIT) {
+        if (poGRider.getUserLevel() < UserRight.SUPERVISOR) {
             poJSON = ShowDialogFX.getUserApproval(poGRider);
             if ("error".equals((String) poJSON.get("result"))) {
                 return poJSON;
             } else {
-                if (Integer.parseInt(poJSON.get("nUserLevl").toString()) < UserRight.AUDIT) {
+                if (Integer.parseInt(poJSON.get("nUserLevl").toString()) < UserRight.SUPERVISOR) {
                     poJSON.put("result", "error");
                     poJSON.put("message", "User is not an authorized approving officer.");
                     return poJSON;
@@ -3243,7 +3243,7 @@ public class InventoryCount extends Transaction {
         String userID = poGRider.getEmployeeNo();
 
         //check by user level
-        if (poGRider.getUserLevel() >= UserRight.AUDIT) {
+        if (poGRider.getUserLevel() >= UserRight.SUPERVISOR) {
             poJSON.put("result", "success");
         }
         if (userID == null || userID.trim().isEmpty()) {
@@ -3586,12 +3586,12 @@ public class InventoryCount extends Transaction {
         }
 
         //audit approval for users below the audit level, same pattern as setInclusion()
-        if (poGRider.getUserLevel() < UserRight.AUDIT) {
+        if (poGRider.getUserLevel() < UserRight.SUPERVISOR) {
             JSONObject loApproval = onFxThread(() -> ShowDialogFX.getUserApproval(poGRider));
             if ("error".equals((String) loApproval.get("result"))) {
                 return loApproval;
             }
-            if (Integer.parseInt(loApproval.get("nUserLevl").toString()) < UserRight.AUDIT) {
+            if (Integer.parseInt(loApproval.get("nUserLevl").toString()) < UserRight.SUPERVISOR) {
                 loJSON.put("result", "error");
                 loJSON.put("message", "User is not an authorized approving officer.");
                 return loJSON;
