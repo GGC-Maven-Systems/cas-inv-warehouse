@@ -427,11 +427,11 @@ public class InventoryCount extends Transaction {
 
             switch (lnNewCounter) {
                 case 1: //first count starts from system quantity on hand
-                    if (loDetail.getQuantityOnHand() > 0){
-                    loDetail.setActualCounter01(loDetail.getQuantityOnHand());
+                    if (loDetail.getQuantityOnHand() > 0) {
+                        loDetail.setActualCounter01(loDetail.getQuantityOnHand());
                     }
                     break;
-                    
+
 //                case 2: //second count starts from first count
 //                    loDetail.setActualCounter02(loDetail.getActualCounter01());
 //                    break;
@@ -706,7 +706,7 @@ public class InventoryCount extends Transaction {
                         continue;
                     }
 
-                    double lnQtyAdjustment = lnActualCount - detail.getQuantityOnHand();
+                    double lnQtyAdjustment = detail.getQuantityOnHand() - lnActualCount;
 
                     //no variance, nothing to adjust
                     if (Math.abs(lnQtyAdjustment) < 0.0000001) {
@@ -722,7 +722,7 @@ public class InventoryCount extends Transaction {
 
                     //verified with ma'am she 12-05-2026
                     //correction maynard - c/o BR Variance Discussion by Maam Grace
-                    if (lnQtyAdjustment  > 0) {
+                    if (lnQtyAdjustment > 0) {
                         //actual count > system qty on hand -> extra stock found -> QtyIn (positive)
                         loInvDetail.get(lnRow).setDebitQuantity(Math.abs(lnQtyAdjustment));
                     } else {
@@ -2599,6 +2599,7 @@ public class InventoryCount extends Transaction {
                 + "   a.sStockIDx"
                 + " , a.sBranchCd"
                 + " , b.sIndstCdx"
+                + " , b.sDescript"
                 + " , a.nQtyOnHnd"
                 + " , a.sWHouseID"
                 + " , a.sLocatnID"
@@ -2625,6 +2626,7 @@ public class InventoryCount extends Transaction {
                 break;
         }
         lsSQL += " AND a.cConditnx = '0'";
+        lsSQL += " ORDER BY b.sDescript ASC";
         System.out.println("Candidate query: " + lsSQL);
         ResultSet loRS = poGRider.executeQuery(lsSQL);
 
@@ -2639,9 +2641,10 @@ public class InventoryCount extends Transaction {
         loRS.beforeFirst();
         while (loRS.next()) {
             String lsStockId = loRS.getString("sStockIDx");
-            String lsBinNumbr = loRS.getString("sBinNumbr"); // b.sBinNumbr
-            String lsClassify = loRS.getString("cClassify"); // b.cClassify
-            String lsQtyOnHnd = String.valueOf(loRS.getObject("nQtyOnHnd")); // 
+            String lsDescript = loRS.getString("sDescript");
+            String lsBinNumbr = loRS.getString("sBinNumbr");
+            String lsClassify = loRS.getString("cClassify");
+            Object loQty = loRS.getObject("nQtyOnHnd");
 
             // Skip already-counted items at source
             if (loExcludedStocks.contains(lsStockId)) {
@@ -2650,9 +2653,10 @@ public class InventoryCount extends Transaction {
 
             Map<String, String> loRow = new HashMap<>();
             loRow.put("sStockIDx", lsStockId);
+            loRow.put("sDescript", lsDescript != null ? lsDescript.trim() : "");
             loRow.put("sBinNumbr", lsBinNumbr != null ? lsBinNumbr : "");
             loRow.put("cClassify", lsClassify != null ? lsClassify : "");
-            loRow.put("nQtyOnHnd", lsQtyOnHnd != null ? lsQtyOnHnd : "0.0");
+            loRow.put("nQtyOnHnd", loQty != null ? loQty.toString() : "0.0");
             loCandidates.add(loRow);
         }
 
@@ -3259,7 +3263,7 @@ public class InventoryCount extends Transaction {
                 + "    LEFT JOIN Branch c ON b.sBranchCd = c.sBranchCd"
                 + "           WHERE (cMainOffc = '1' AND b.cEmpRankx BETWEEN '01' AND '06' "
                 + "                     AND b.sEmployID = " + SQLUtil.toSQL(userID) + ")"
-                + "             OR  (b.sDeptIDxx IN ('034','026','A008')"
+                + "             OR  (b.sDeptIDxx IN ('033',034','026','A008')"
                 + "             AND b.sEmployID = " + SQLUtil.toSQL(userID) + ")";
 
         System.out.println("Employee eligibility: " + lsSQL);
