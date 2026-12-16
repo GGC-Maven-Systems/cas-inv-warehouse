@@ -1270,6 +1270,60 @@ public class InventoryStockIssuanceNeo extends Transaction {
             return poJSON;
         }
     }
+    
+    public JSONObject searchTransactionHistory(String value, boolean byCode, boolean byExact) {
+        try {
+            String lsSQL = SQL_BROWSE;
+
+            lsSQL = MiscUtil.addCondition(lsSQL, "a.sBranchCd = " + SQLUtil.toSQL(poGRider.getBranchCode()));
+           
+            String lsCondition = "";
+            if (psTranStat != null) {
+                if (this.psTranStat.length() > 1) {
+                    for (int lnCtr = 0; lnCtr <= this.psTranStat.length() - 1; lnCtr++) {
+                        lsCondition = lsCondition + ", " + SQLUtil.toSQL(Character.toString(this.psTranStat.charAt(lnCtr)));
+                    }
+                    lsCondition = "a.cTranStat IN (" + lsCondition.substring(2) + ")";
+                } else {
+                    lsCondition = "a.cTranStat = " + SQLUtil.toSQL(this.psTranStat);
+                }
+                lsSQL = MiscUtil.addCondition(lsSQL, lsCondition);
+            }
+            if (!psCategorCD.isEmpty()) {
+                lsSQL = MiscUtil.addCondition(lsSQL, " a.sCategrCd = " + SQLUtil.toSQL(psCategorCD));
+            }
+
+            System.out.println("Search Query is = " + lsSQL);
+            poJSON = ShowDialogFX.Search(poGRider,
+                    lsSQL,
+                    value,
+                    "Transaction No»Destination»Date",
+                    "sTransNox»xDestinat»dTransact",
+                    "a.sTransNox»e.sBranchNm»a.dTransact",
+                    byExact ? (byCode ? 0 : 1) : 2);
+
+            if (poJSON != null) {
+                if ("error".equals((String) poJSON.get("result"))) {
+                    return poJSON;
+                }
+                return openTransaction((String) poJSON.get("sTransNox"));
+
+            } else {
+                poJSON = new JSONObject();
+                poJSON.put("result", "error");
+                poJSON.put("message", "No record loaded.");
+                return poJSON;
+
+            }
+        } catch (CloneNotSupportedException | SQLException | GuanzonException ex) {
+            Logger.getLogger(InventoryStockIssuanceNeo.class
+                    .getName()).log(Level.SEVERE, null, ex);
+            poJSON = new JSONObject();
+            poJSON.put("result", "error");
+            poJSON.put("message", "No record loaded.");
+            return poJSON;
+        }
+    }
 
     public JSONObject searchTransactionPosting(String value, boolean byCode, boolean byExact) {
         try {
